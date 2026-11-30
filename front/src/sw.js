@@ -27,7 +27,8 @@ const ICON = '/icons/icon-192.webp'
 
 const MAX_PAGES = 400
 const MAX_IMAGES = 400
-const CATALOG_TTL = 6 * 60 * 60 * 1000 // el catálogo se vuelve a guardar cada 6 horas
+const CATALOG_TTL = 6 * 60 * 60 * 1000 // catálogo completo: se vuelve a guardar cada 6 horas
+const PARTIAL_RETRY = 60 * 1000 // catálogo incompleto: se reintenta a partir de 1 minuto
 const CATALOG_KEY = '/__catalog-precache'
 
 // Páginas públicas (sin prefijo de idioma; /en/... se trata igual)
@@ -45,9 +46,14 @@ const NEVER_CACHE = [
 
 const isPublicPage = (path) => PUBLIC_PAGES.includes(path) || PUBLIC_PREFIXES.some((p) => path.startsWith(p))
 
-// Cubre navegaciones reales y las que hace ClientRouter de Astro con fetch
-const isPage = (request) =>
-   request.mode === 'navigate' || (request.headers.get('accept') || '').includes('text/html')
+const hasExtension = (path) => /\.[a-z0-9]{2,12}$/i.test(path)
+
+// Cubre navegaciones reales y las internas de ClientRouter de Astro, que usan fetch()
+// con `Accept: */*` (sin text/html) y sin destino
+const isPage = (request, path) =>
+   request.mode === 'navigate' ||
+   (request.headers.get('accept') || '').includes('text/html') ||
+   (request.destination === '' && !hasExtension(path) && !path.startsWith('/_'))
 
 const isStaticAsset = (path) =>
    path.startsWith('/_astro/') ||
@@ -67,10 +73,18 @@ async function runInBatches(items, size, task) {
    }
 }
 
-// Guarda una página anónima: sin cookies (no se copia el nombre del usuario) y sin redirecciones
+// Guarda una página anónima: sin cookies (no se copia el nombre del usuario) y sin redirecciones.
+// Devuelve true si quedó guardada.
 async function cachePage(cache, path) {
    const res = await fetch(path, { credentials: 'omit', redirect: 'manual' })
-   if (res.ok) await cache.put(path, res)
+   if (!res.ok) return false
+   await cache.put(path, res)
+   return true
+}
+
+async function broadcast(message) {
+   const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+   for (const client of clients) client.postMessage(message)
 }
 
 // ---------- Ciclo de vida ----------
@@ -107,32 +121,70 @@ self.addEventListener('activate', (event) => {
 
 // ---------- Precache del catálogo completo ----------
 
-async function shouldPrecacheCatalog() {
+async function readCatalogMeta() {
    const meta = await caches.open(META)
    const hit = await meta.match(CATALOG_KEY)
-   if (!hit) return true
-   const [build, time] = (await hit.text()).split('|')
-   return build !== BUILD || Date.now() - Number(time) > CATALOG_TTL
+   if (!hit) return null
+   const [build, time, status] = (await hit.text()).split('|')
+   return { build, time: Number(time), status }
+}
+
+async function writeCatalogMeta(status) {
+   const meta = await caches.open(META)
+   await meta.put(CATALOG_KEY, new Response(`${BUILD}|${Date.now()}|${status}`))
+}
+
+function shouldPrecacheCatalog(meta) {
+   if (!meta || meta.build !== BUILD) return true
+   const age = Date.now() - meta.time
+   return meta.status === 'ok' ? age > CATALOG_TTL : age > PARTIAL_RETRY
 }
 
 // Descarga todas las categorías, productos y fotos para poder abrirlos sin conexión
-async function precacheCatalog(force = false) {
-   if (!force && !(await shouldPrecacheCatalog())) return
+async function precacheCatalog({ force = false, lang = 'es' } = {}) {
+   const meta = await readCatalogMeta()
+   if (!force && !shouldPrecacheCatalog(meta)) return
 
-   const res = await fetch('/offline-urls.json', { cache: 'no-store' })
-   if (!res.ok) return
-   const { pages = [], images = [] } = await res.json()
+   // Si la vez anterior quedó incompleta, solo se descarga lo que falta
+   const resume = !force && meta?.build === BUILD && meta.status === 'partial'
+
+   await broadcast({ type: 'PRECACHE_PROGRESS', state: 'running', done: 0, total: 0 })
+
+   let list
+   try {
+      const res = await fetch('/offline-urls.json', { cache: 'no-store' })
+      if (!res.ok) throw new Error(`offline-urls respondió ${res.status}`)
+      list = await res.json()
+   } catch (err) {
+      await broadcast({ type: 'PRECACHE_PROGRESS', state: 'error', done: 0, total: 0 })
+      throw err
+   }
+
+   // El idioma actual primero, para que lo más probable quede listo antes
+   const isEnglish = (p) => p === '/en' || p.startsWith('/en/')
+   const weight = (p) => (isEnglish(p) === (lang === 'en') ? 0 : 1)
+   const pages = [...(list.pages ?? [])].sort((a, b) => weight(a) - weight(b))
+   const images = list.images ?? []
 
    const pagesCache = await caches.open(PAGES)
+   let done = 0
+   let failed = 0
+
    await runInBatches(pages, 4, async (path) => {
       try {
-         await cachePage(pagesCache, path)
+         const alreadyThere = resume && (await pagesCache.match(path))
+         if (alreadyThere || (await cachePage(pagesCache, path))) done++
+         else failed++
       } catch {
-         // una página que falla no detiene las demás
+         failed++ // una página que falla no detiene las demás
+      }
+      if ((done + failed) % 5 === 0 || done + failed === pages.length) {
+         await broadcast({ type: 'PRECACHE_PROGRESS', state: 'running', done, total: pages.length })
       }
    })
    await trimCache(pagesCache, MAX_PAGES)
 
+   // Fotos: se intentan, pero no deciden si el catálogo está completo
    const imagesCache = await caches.open(IMAGES)
    await runInBatches(images, 6, async (url) => {
       try {
@@ -145,9 +197,23 @@ async function precacheCatalog(force = false) {
    })
    await trimCache(imagesCache, MAX_IMAGES)
 
-   const meta = await caches.open(META)
-   await meta.put(CATALOG_KEY, new Response(`${BUILD}|${Date.now()}`))
-   console.info('[SW] catálogo guardado para uso sin conexión:', pages.length, 'páginas,', images.length, 'fotos')
+   // Se tolera un 5 % de páginas rotas; más que eso se considera incompleto y se reintenta
+   const complete = failed <= Math.ceil(pages.length * 0.05)
+   await writeCatalogMeta(complete ? 'ok' : 'partial')
+   await broadcast({ type: 'PRECACHE_PROGRESS', state: complete ? 'done' : 'partial', done, total: pages.length })
+   console.info(`[SW] catálogo: ${done}/${pages.length} páginas guardadas (${complete ? 'completo' : 'incompleto'})`)
+}
+
+async function reportStatus(client) {
+   const pages = await caches.open(PAGES)
+   const cached = (await pages.keys()).length
+   const meta = await readCatalogMeta()
+
+   let state = 'idle'
+   if (precaching) state = 'running'
+   else if (meta?.build === BUILD) state = meta.status === 'ok' ? 'done' : 'partial'
+
+   client.postMessage({ type: 'PRECACHE_STATUS', cached, state })
 }
 
 // ---------- Estrategias de caché ----------
@@ -169,7 +235,7 @@ async function cacheFirst(request) {
 }
 
 // Network-first: páginas con datos que cambian (stock, precio). Sin red, la última copia.
-async function networkFirst(request, cacheName, timeoutMs) {
+async function networkFirst(request, cacheName, timeoutMs, onFail) {
    const cache = await caches.open(cacheName)
    const network = fetch(request).then((res) => {
       if (res.ok && !res.redirected) {
@@ -186,7 +252,7 @@ async function networkFirst(request, cacheName, timeoutMs) {
    if (!exact) {
       // Sin copia exacta: red; si falla, la copia de la misma página sin query string (?q=, ?next=)
       return network.catch(
-         async () => (await cache.match(request, { ignoreVary: true, ignoreSearch: true })) || offlinePage()
+         async () => (await cache.match(request, { ignoreVary: true, ignoreSearch: true })) || onFail()
       )
    }
 
@@ -235,16 +301,20 @@ self.addEventListener('fetch', (event) => {
    if (url.origin !== self.location.origin) return
 
    const path = stripLocale(url.pathname)
-   const page = isPage(request)
+   const page = isPage(request, path)
+
+   // Sin conexión: una navegación real muestra offline.html. Las internas de ClientRouter fallan y
+   // Astro las repite como navegación completa, que sí encuentra la copia guardada.
+   const onFail = () => (request.mode === 'navigate' ? offlinePage() : Response.error())
 
    if (NEVER_CACHE.some((p) => path.startsWith(p))) {
-      if (page) event.respondWith(fetch(request).catch(offlinePage))
+      if (page) event.respondWith(fetch(request).catch(onFail))
       return
    }
 
    if (page) {
       event.respondWith(
-         isPublicPage(path) ? networkFirst(request, PAGES, 3000) : fetch(request).catch(offlinePage)
+         isPublicPage(path) ? networkFirst(request, PAGES, 3000, onFail) : fetch(request).catch(onFail)
       )
       return
    }
@@ -334,18 +404,20 @@ self.addEventListener('sync', (event) => {
 let precaching = null
 
 self.addEventListener('message', (event) => {
-   const type = event.data?.type
+   const data = event.data || {}
 
-   if (type === 'FLUSH_OUTBOX') event.waitUntil(flushOutbox().catch(() => {}))
-   if (type === 'SKIP_WAITING') self.skipWaiting()
+   if (data.type === 'FLUSH_OUTBOX') event.waitUntil(flushOutbox().catch(() => {}))
+   if (data.type === 'SKIP_WAITING') self.skipWaiting()
 
-   if (type === 'PRECACHE_CATALOG') {
+   if (data.type === 'PRECACHE_CATALOG') {
       // Una sola descarga a la vez
-      precaching ??= precacheCatalog(Boolean(event.data.force))
+      precaching ??= precacheCatalog({ force: Boolean(data.force), lang: data.lang === 'en' ? 'en' : 'es' })
          .catch((err) => console.warn('[SW] no se pudo guardar el catálogo', err))
          .finally(() => {
             precaching = null
          })
       event.waitUntil(precaching)
    }
+
+   if (data.type === 'PRECACHE_STATUS' && event.source) event.waitUntil(reportStatus(event.source))
 })

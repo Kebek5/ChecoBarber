@@ -256,6 +256,10 @@ const es = {
    purchasesPaymentLink: 'Link de pago Mercado Pago',
    purchasesAndMore: 'y {n} más',
    purchasesAddress: 'Dirección de entrega',
+   offlineReady: 'Disponible sin conexión: {n} páginas guardadas',
+   offlineDownloading: 'Guardando para uso sin conexión… {done} de {total}',
+   offlineDownload: 'Guardar para uso sin conexión',
+   offlineError: 'No se pudo guardar el catálogo. Reintenta con conexión.',
 }
 
 export type UiKey = keyof typeof es
@@ -512,6 +516,11 @@ const en: Record<UiKey, string> = {
    purchasesPaymentLink: 'Mercado Pago payment link',
    purchasesAndMore: 'and {n} more',
    purchasesAddress: 'Delivery address',
+
+   offlineReady: 'Available offline: {n} pages saved',
+   offlineDownloading: 'Saving for offline use… {done} of {total}',
+   offlineDownload: 'Save for offline use',
+   offlineError: 'The catalog could not be saved. Try again when online.',
 }
 
 const ui: Record<Lang, Record<UiKey, string>> = { es, en }

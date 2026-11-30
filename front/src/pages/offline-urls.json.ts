@@ -6,6 +6,12 @@ import { resizeImage } from '@/presentation/components/lib/image'
 // Tope de productos que se guardan para uso sin conexión
 const MAX_PRODUCTS = 80
 
+const json = (body: unknown, status = 200) =>
+   new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+   })
+
 export const GET: APIRoute = async () => {
    const pages = ['/', '/carrito', '/citas', '/login', '/registro']
    const images: string[] = []
@@ -22,18 +28,12 @@ export const GET: APIRoute = async () => {
       }
    } catch (err) {
       console.error('[offline-urls] No se pudo leer el catálogo', err)
+      // 503: el Service Worker NO debe dar por guardado un catálogo que no pudo leer
+      return json({ error: 'catalog-unavailable' }, 503)
    }
 
-   // Cada página en español con su versión en inglés (si existe)
-   const withEnglish = pages.flatMap((es) => {
-      const en = pathFor(es, 'en')
-      return en ? [es, en] : [es]
-   })
+   // Cada página en español con su versión en inglés
+   const withEnglish = pages.flatMap((es) => [es, pathFor(es, 'en')])
 
-   return new Response(JSON.stringify({ pages: withEnglish, images }), {
-      headers: {
-         'Content-Type': 'application/json; charset=utf-8',
-         'Cache-Control': 'no-store',
-      },
-   })
+   return json({ pages: withEnglish, images })
 }
