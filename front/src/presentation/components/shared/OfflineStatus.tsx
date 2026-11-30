@@ -34,30 +34,24 @@ export default function OfflineStatus({ lang = 'es' }: { lang?: Lang }) {
       return () => navigator.serviceWorker.removeEventListener('message', onMessage)
    }, [])
 
-   if (!supported) return null
-
-   if (state === 'running') {
-      return (
-         <p role="status" className="text-xs">
-            {t(lang, 'offlineDownloading', { done: progress.done, total: progress.total })}
-         </p>
-      )
-   }
-
-   if (state === 'done') {
-      return (
-         <p role="status" className="text-xs">
-            {t(lang, 'offlineReady', { n: cached })}
-         </p>
-      )
-   }
-
+   // El contenedor siempre existe: reserva su altura (sin saltos de layout) y deja a la isla con un hijo
+   // aunque todavía no se sepa si el navegador soporta Service Worker.
    return (
-      <div className="flex flex-col items-center gap-2 text-xs">
-         {(state === 'error' || state === 'partial') && <p role="status">{t(lang, 'offlineError')}</p>}
-         <Button variant="outline" size="sm" onClick={() => requestCatalogDownload(true)}>
-            {t(lang, 'offlineDownload')}
-         </Button>
+      <div className="flex min-h-8 flex-col items-center justify-center gap-2 text-xs">
+         {supported && state === 'running' && (
+            <p role="status">{t(lang, 'offlineDownloading', { done: progress.done, total: progress.total })}</p>
+         )}
+
+         {supported && state === 'done' && <p role="status">{t(lang, 'offlineReady', { n: cached })}</p>}
+
+         {supported && state !== 'running' && state !== 'done' && (
+            <>
+               {(state === 'error' || state === 'partial') && <p role="status">{t(lang, 'offlineError')}</p>}
+               <Button variant="outline" size="sm" onClick={() => requestCatalogDownload(true)}>
+                  {t(lang, 'offlineDownload')}
+               </Button>
+            </>
+         )}
       </div>
    )
 }
