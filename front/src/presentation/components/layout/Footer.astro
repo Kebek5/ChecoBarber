@@ -3,6 +3,7 @@ import { FacebookLogoIcon, GithubLogoIcon, InstagramLogoIcon, LinkedinLogoIcon }
 import { Separator } from '@/presentation/components/ui/separator'
 import { localizeHref } from '@/i18n/routes'
 import { getLang, t } from '@/i18n/ui'
+import OfflineStatus from '@/presentation/components/shared/OfflineStatus'
 
 const user = Astro.locals.user
 const lang = getLang(Astro.currentLocale)
@@ -67,7 +68,10 @@ const sitemap = [
   </div>
 
   <Separator className="mx-auto mt-10 max-w-[1600px] bg-footer-foreground/20" />
-  <p class="mt-5 text-center text-xs text-footer-foreground/70">
-    © {new Date().getFullYear()} ChecoBarber
-  </p>
+    <p class="mt-5 text-center text-xs text-footer-foreground/70">
+      © {new Date().getFullYear()} ChecoBarber
+    </p>
+    <div class="mt-3 flex justify-center">
+      <OfflineStatus client:visible lang={lang} />
+    </div>
 </footer>
