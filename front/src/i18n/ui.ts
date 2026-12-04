@@ -26,7 +26,7 @@ const es = {
    footerCart: 'Carrito',
 
    heroBadge: 'Haircuts & Shaves',
-   heroTitle1: 'Chequito Barber.',
+   heroTitle1: 'Checo Barber.',
    heroTitle2: 'Cuida cada detalle.',
    heroText: 'Descubre nuestra selección de productos para cabello y barba y lleva tu rutina de cuidado al siguiente nivel.',
    heroShop: 'Ver productos',
