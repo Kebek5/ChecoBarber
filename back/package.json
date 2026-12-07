@@ -6,7 +6,13 @@
   "scripts": {
     "dev": "node ./src/index.js",
     "start": "node src/index.js",
-    "hash-passwords": "node scripts/hash-passwords.js"
+    "hash-passwords": "node scripts/hash-paswords.js",
+    "mcp": "node src/mcp/stdio.js",
+    "check": "node --check src/index.js && node --check src/mcp/stdio.js",
+    "test": "node --test --test-force-exit"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   },
   "keywords": [],
   "author": "",
@@ -16,6 +22,7 @@
     "@apollo/server": "^5.5.1",
     "@as-integrations/express5": "^1.1.2",
     "@graphql-tools/schema": "^11.0.6",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.5",
@@ -28,6 +35,7 @@
     "mercadopago": "^3.6.1",
     "mongodb": "^7.7.0",
     "pg": "^8.23.1",
-    "ws": "^8.22.0"
+    "ws": "^8.22.0",
+    "zod": "^4.6.7"
   }
 }

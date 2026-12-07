@@ -1,15 +1,22 @@
 # ChecoBarber · E-commerce
 
-Tienda en línea con catálogo, carrito, pagos (Mercado Pago y PayPal), agenda de citas y panel de administración. Proyecto de la materia Programación Web II (práctica P3-1: auditoría de calidad con Lighthouse).
+Tienda en línea con catálogo, carrito, pagos (Mercado Pago y PayPal), agenda de citas y panel de administración. Producto Integrador de Programación Web II.
+
+[![CI/CD](https://github.com/Kebek5/ChecoBarber/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/Kebek5/ChecoBarber/actions/workflows/ci-cd.yml)
+[![CodeQL](https://github.com/Kebek5/ChecoBarber/actions/workflows/codeql.yml/badge.svg)](https://github.com/Kebek5/ChecoBarber/actions/workflows/codeql.yml)
+
+**Documentación completa del proyecto** (propuesta, FODA, mercado, SFW, mapas, diseño, arquitectura, CI/CD, API y MCP, manual): [`docs/`](docs/README.md).
 
 ## Stack
 
 | Capa               | Tecnología                                                |
 | ------------------ | --------------------------------------------------------- |
 | Front              | Astro (SSR, adaptador de Vercel) + React + Tailwind       |
-| Back               | Node.js + Express 5 + Apollo Server (GraphQL)             |
+| Back               | Node.js + Express 5 + Apollo Server (GraphQL) + servidor MCP |
 | Base de datos      | PostgreSQL (datos) y MongoDB (bitácora de eventos)        |
-| Servicios externos | Mercado Pago, PayPal, Google Calendar, Cloudinary, Resend |
+| Servicios externos | Mercado Pago, PayPal, Google Calendar, Cloudinary, Resend, Google Maps |
+| Pruebas            | node:test (back) y Vitest (front)                         |
+| CI/CD              | GitHub Actions → Vercel y Render; CodeQL y Dependabot     |
 
 ## Requisitos
 
@@ -23,14 +30,20 @@ Tienda en línea con catálogo, carrito, pagos (Mercado Pago y PayPal), agenda d
 
 ### 1. Base de datos
 
-El esquema SQL **no está incluido en el repositorio**. Debes crear la base y cargar las tablas desde un respaldo:
+El esquema está en `back/db.sql` y las migraciones en `back/migrations/`:
 
 ```bash
 psql -U postgres -c "CREATE DATABASE ecommerce;"
-psql -U postgres -d ecommerce -f respaldo.sql
+psql -U postgres -d ecommerce -f back/db.sql
+psql -U postgres -d ecommerce -c "ALTER TABLE pedido DROP COLUMN metodo_pago, DROP COLUMN estado_pago, DROP COLUMN pago_ref;"
+psql -U postgres -d ecommerce -f back/migrations/001_pagos.sql
+psql -U postgres -d ecommerce -f back/migrations/002_citas_google.sql
+psql -U postgres -d ecommerce -f back/migrations/003_facturacion.sql
 ```
 
-Tablas que usa el sistema: `usuario`, `categoria`, `producto`, `pedido`, `detalle_pedido`, `servicio` y `cita`. Si activaste la facturación, también `factura` y `datos_fiscales`.
+El `ALTER TABLE` es necesario porque `db.sql` ya crea `metodo_pago` y `estado_pago` con valores viejos, y `001_pagos.sql` las vuelve a agregar con los valores que usa el código (`aprobado`, `efectivo`, …). Sin él, la migración falla. `003_facturacion.sql` crea las tablas de facturación (`factura`, `datos_fiscales`) y se puede correr aunque ya existan.
+
+Tablas que usa el sistema: `usuario`, `categoria`, `producto`, `pedido`, `detalle_pedido`, `servicio`, `cita`, `pago_evento`, `factura` y `datos_fiscales`.
 
 El catálogo necesita al menos una categoría con productos, porque esas son las páginas que se auditan.
 
@@ -90,7 +103,7 @@ PUBLIC_GRAPHQL_WS_URL=ws://localhost:4000/graphql
 Arranca el servidor de desarrollo:
 
 ```bash
-npm dev                  # o: pnpm dev
+npm run dev              # o: pnpm dev
 ```
 
 Abre `http://localhost:4321`.
@@ -132,6 +145,7 @@ Vuelve a iniciar sesión y entra a `/dashboard`.
 | Subir fotos de producto | front: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` |
 | Mapa del footer | front: `PUBLIC_SHOP_MAP_QUERY` |
 | Facturación por correo | back: `FACTURA_*`, `RESEND_API_KEY`, `MAIL_FROM` |
+| Servidor MCP por stdio | back: `MCP_GRAPHQL_URL`, `MCP_TOKEN` (el endpoint HTTP `/mcp` no necesita nada) |
 
 Sin las opcionales la tienda funciona; solo se deshabilita esa función.
 
@@ -164,7 +178,8 @@ En producción: `https://checo-barber.vercel.app/`, `/categoria/1` y `/producto/
 
 Para auditar en local, desactiva antes la barra de desarrollo de Astro, porque inyecta elementos que ensucian el reporte:
 ```bash
-cd front npm astro preferences disable devToolbar
+cd front
+npx astro preferences disable devToolbar
 ```
 
 El adaptador de Vercel no incluye servidor de preview, así que `npm preview` no sirve el build real. Para Performance usa el sitio desplegado.
@@ -173,6 +188,30 @@ El adaptador de Vercel no incluye servidor de preview, así que `npm preview` no
 - **Accesibilidad:** contraste mínimo 4.5:1, un solo `h1` por página, `aria-live` en el contador del carrito, enlace "Saltar al contenido", foco visible y `prefers-reduced-motion`.
 - **Rendimiento:** logo en WebP con prioridad de carga, imágenes con `width`/`height` y `lazy`, directivas `client:visible`/`client:idle` y WebSocket diferido.
 - **SEO:** `title` y `description` por página, `canonical`, Open Graph, JSON-LD `Product`, y `sitemap.xml` y `robots.txt` dinámicos. Resultados y análisis completos en `reporte-p31.md`. 
+
+## Pruebas automatizadas
+
+```bash
+cd back && npm test      # node:test: autenticación, esquema GraphQL y servidor MCP
+cd front && npm test     # Vitest: carrito, casos de uso de pedido, rutas e i18n
+```
+
+No necesitan base de datos. El pipeline de CI las corre en cada push y pull request.
+
+## Servidor MCP
+
+El API expone un servidor MCP para asistentes de IA en `http://localhost:4000/mcp` (en producción, `https://<api>.onrender.com/mcp`). Para clientes locales por stdio:
+
+```bash
+cd back
+npm run mcp              # usa MCP_GRAPHQL_URL y MCP_TOKEN de back/.env
+```
+
+Herramientas, permisos y configuración de clientes: [docs/09-api-graphql-y-mcp.md](docs/09-api-graphql-y-mcp.md).
+
+## CI/CD
+
+`.github/workflows/ci-cd.yml` valida, prueba, audita dependencias y construye el back y el front; en cada pull request despliega una preview en Vercel y en `main` despliega a producción (Vercel y Render). `codeql.yml` hace el análisis de calidad y seguridad. Secretos y pasos de configuración: [docs/07-cicd-y-despliegue.md](docs/07-cicd-y-despliegue.md).
 
 ## Solución de problemas
 

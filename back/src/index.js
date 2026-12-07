@@ -14,6 +14,7 @@ import { userFromRequest } from "./auth.js";
 import { paymentsRouter } from "./payments/routes.js";
 import { webhooksRouter } from "./payments/webhooks.js";
 import { connectMongo } from "./mongo.js";
+import { mcpRouter } from "./mcp/http.js";
 import { WebSocketServer } from "ws";
 import { useServer } from "graphql-ws/use/ws";
 import { makeExecutableSchema } from "@graphql-tools/schema";
@@ -56,6 +57,12 @@ app.use("/webhooks", express.json({ limit: "1mb" }), webhooksRouter);
 // API REST de pagos que consume el front (Astro hace de proxy con el token de la sesión)
 app.use("/pagos", express.json({ limit: "1mb" }), paymentsRouter);
 
+// Servidor MCP (Model Context Protocol) para asistentes de IA
+app.use("/mcp", express.json({ limit: "1mb" }), mcpRouter(schema));
+
+// Prueba de vida para el despliegue y el pipeline de CI/CD
+app.get("/health", (_req, res) => res.json({ ok: true }));
+
 // GraphQL en "/" para no cambiar GRAPHQL_URL del front
 app.use(
    "/",
@@ -71,3 +78,4 @@ await new Promise((resolve) => httpServer.listen({ port }, resolve));
 console.log(`Servidor GraphQL listo en http://localhost:${port}/`);
 console.log(`Pagos:    http://localhost:${port}/pagos`);
 console.log(`Webhooks: http://localhost:${port}/webhooks/mercadopago y /webhooks/paypal`);
+console.log(`MCP:      http://localhost:${port}/mcp`);
