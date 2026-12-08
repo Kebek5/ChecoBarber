@@ -1,0 +1,30 @@
+{
+  // Servidores MCP de ChecoBarber para VS Code (Copilot Chat → modo Agente → herramientas).
+  // Inicia el API antes (cd back && npm run dev). Detalle en docs/09-api-graphql-y-mcp.md
+  "servers": {
+    // Por HTTP: el endpoint /mcp del propio API. El token es opcional (sin él solo se ve lo público).
+    "checobarber-http": {
+      "type": "http",
+      "url": "http://localhost:4000/mcp",
+      "headers": { "Authorization": "Bearer ${input:checobarberToken}" }
+    },
+    // Por stdio: proceso local que consulta el API por GraphQL.
+    "checobarber-stdio": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${workspaceFolder}/back/src/mcp/stdio.js"],
+      "env": {
+        "MCP_GRAPHQL_URL": "http://localhost:4000/",
+        "MCP_TOKEN": "${input:checobarberToken}"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "checobarberToken",
+      "type": "promptString",
+      "description": "JWT de ChecoBarber (opcional: vacío = solo herramientas públicas). Cliente = sus pedidos; admin = todo.",
+      "password": true
+    }
+  ]
+}

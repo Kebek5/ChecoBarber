@@ -81,6 +81,8 @@ Permite que un asistente de IA (Claude, VS Code Copilot, etc.) consulte la tiend
 
 ### Conectarse
 
+**En VS Code (ya configurado):** el repo incluye `.vscode/mcp.json` con los servidores `checobarber-http` y `checobarber-stdio` apuntando a `localhost:4000`. Con el API corriendo, abre Copilot Chat en modo Agente, activa las herramientas de `checobarber-*` y, si quieres pedidos o ventas, pega un JWT cuando lo pida (se obtiene con la mutación `login`).
+
 **Por HTTP (servidor desplegado)**, por ejemplo en VS Code (`.vscode/mcp.json`):
 
 ```json
